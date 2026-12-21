@@ -58,14 +58,13 @@ class Transformer(nn.Module):
         self.CLS = nn.Embedding(1, d_model) if contrastive_loss else None
 
         self._reset_parameters()
-        # path = 'ckpt/roberta-base'
-        self.tokenizer = AutoTokenizer.from_pretrained("roberta-base")
+        self.tokenizer = AutoTokenizer.from_pretrained(text_encoder_type)
 
         if self.args.without_pretrain == True:
             configuration = RobertaConfig(type_vocab_size=1, vocab_size=50265)
             self.text_encoder = RobertaModel(configuration)
         else:
-            self.text_encoder = RobertaModel.from_pretrained("roberta-base")
+            self.text_encoder = RobertaModel.from_pretrained(text_encoder_type)
 
         if freeze_text_encoder:
             for p in self.text_encoder.parameters():
@@ -81,8 +80,8 @@ class Transformer(nn.Module):
 
         self.d_model = d_model
         self.nhead = nhead
-        self.attention = nn.MultiheadAttention(embed_dim=768, num_heads=4,batch_first=True)
-        self.bn = nn.BatchNorm1d(768)
+        self.attention = nn.MultiheadAttention(embed_dim=config.hidden_size, num_heads=4, batch_first=True)
+        self.bn = nn.BatchNorm1d(config.hidden_size)
     def _reset_parameters(self):
         for p in self.parameters():
             if p.dim() > 1:
