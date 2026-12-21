@@ -1,207 +1,127 @@
-# A Generalizable and Slim Affordance Reasoning Framework for Task-oriented Manipulation
+# Afford-X
 
-This repository is an official implementation of AffordX:
+**Generalizable and Slim Affordance Reasoning for Task-Oriented Manipulation**
 
-A Generalizable and Slim Affordance Reasoning Framework for Task-oriented Manipulation
+IEEE Transactions on Pattern Analysis and Machine Intelligence, 2026
 
-[Xiaomeng Zhu]( )<sup>†</sup>, [Yuyang Li]( )<sup>†</sup>, [Leiyao Cui]( ), [Pengfei Li](), [Huan-ang Gao](), [Yixin Zhu](https://yzhu.io/)<sup>✉</sup>, [Hao Zhao](https://sites.google.com/view/fromandto)<sup>✉</sup>
+Xiaomeng Zhu<sup>†</sup>, [Yuyang Li](https://yuyangli.com/)<sup>†</sup>, [Leiyao Cui](https://lycui.com/), [Pengfei Li](https://philipflyg.github.io/), [Huan-ang Gao](https://c7w.tech/), [Yixin Zhu](https://yzhu.io/)<sup>✉</sup>, [Hao Zhao](https://sites.google.com/view/fromandto)<sup>✉</sup>
 
-<small><sup>†</sup> Equal contribution, <sup>✉</sup> Corresponding author.</small>
+<sup>†</sup> Equal contribution · <sup>✉</sup> Corresponding author
 
-## Introduction
-Object affordance reasoning, the ability to infer object functionalities based on physical properties, is fundamental for task-oriented planning and activities in both humans and \ac{ai}. This capability, required for planning and executing daily activities in a task-oriented manner, relies on commonsense knowledge of object physics and functionalities, extending beyond simple object recognition. Current computational models for affordance reasoning from perception lack generalizability, limiting their applicability in novel scenarios. Meanwhile, comprehensive \acp{llm} with emerging reasoning capabilities are challenging to deploy on local devices for task-oriented manipulations. Here, we introduce \affordanceDatasetNamelvis{}, a large-scale dataset comprising 1,496 tasks and 897k images, designed to enhance the generalizability of affordance reasoning from perception. Utilizing this dataset, we develop \affordanceModelName{}, an end-to-end trainable affordance reasoning model that incorporates Verb Attention and Bi-Fusion modules to improve multi-modal understanding. This model achieves up to a 25.5\% performance improvement on unseen categories and tasks, while maintaining a compact 187M parameter size and inferring nearly 50 times faster than the GPT-4V API. Our work demonstrates the potential for efficient, generalizable affordance reasoning models that can be deployed on local devices for task-oriented manipulations. We showcase \affordanceModelName{}'s effectiveness in enabling task-oriented manipulations for robots across various tasks and environments, underscoring its efficiency and broad implications for advancing robotics and \ac{ai} systems in real-world applications.
+[Paper](https://doi.org/10.1109/TPAMI.2026.3722040) · [arXiv](https://arxiv.org/abs/2503.03556) · [Project page](https://zhuxmmm.github.io/Afford-X/) · [Annotations](https://drive.google.com/drive/folders/1lJIyLsFNLeRWpmpO1CmTnv5k3xqXFUB5?usp=drive_link) · [Robot manipulation](https://github.com/YuyangLee/Afford-X-Manip)
 
-<p align="center"><img src="media/teaser.png" width="600" /></p>
+Afford-X predicts which objects in an image can serve a given task. For example, given “clean a bottle with something”, the model should locate a suitable cleaning tool. This repository contains the PyTorch training and evaluation code for object detection and instance segmentation.
 
-This repository is a PyTorch implementation.
+<p align="center"><img src="media/teaser.png" width="720" alt="Afford-X datasets, model and task-oriented manipulation examples"></p>
 
-## Datasets
-Please follow the instructions in [the official website](https://github.com/coco-tasks/dataset) to download the COCO-Tasks dataset.
+## Data and checkpoints
 
-You can organize the 'data' folder as follows:
-```
-data/
-  ├── id2name.json
-  ├── images/
-  │    ├── train2014/
-  │    └── val2014/
-  └── coco-tasks/
-       └── annotations/
-            ├── task_1_train.json
-            ├── task_1_test.json
-            ...
-            ├── task_14_train.json
-            └── task_14_test.json
-```
-Then set the arguments `coco_path`, `refexp_ann_path` and `catid2name_path` in file `configs/tdod.json` to be the path of `data/images/`, `data/coco-tasks/annotations/` and `data/id2name.json`, respectively.
+Download the **annotations** and **images** separately. The shared annotation folder contains `COCO-Aff.zip` and `LVIS-Aff.zip`. The model links in the last column point to separate checkpoint files.
 
-## Installation
-Make sure that you have all dependencies in place. The simplest way to do so is to use anaconda.
+| Dataset | Script argument | Tasks | Annotations | Checkpoint |
+| --- | --- | ---: | --- | --- |
+| COCO-Tasks | `cocotasks` | 14 | [COCO-Tasks](https://github.com/coco-tasks/dataset) | [COCO-Tasks.pth](https://drive.google.com/file/d/1XMy2eBrW6SOrLMI3NpGdDztxRbFvlkpY/view?usp=sharing) |
+| COCO-Aff | `coco` | 1,144 | [COCO-Aff.zip in Drive](https://drive.google.com/drive/folders/1lJIyLsFNLeRWpmpO1CmTnv5k3xqXFUB5?usp=drive_link) | [COCO-Aff.pth](https://drive.google.com/file/d/1hTmZheupK3IY8LcOj0mwESEvXDkkh7Us/view?usp=drive_link) ‡ |
+| LVIS-Aff | `lvis` | 1,496 | [LVIS-Aff.zip in Drive](https://drive.google.com/drive/folders/1lJIyLsFNLeRWpmpO1CmTnv5k3xqXFUB5?usp=drive_link) | [LVIS-Aff.pth](https://drive.google.com/file/d/11BOEOh7UNKwp3EwcURij44vQpFyRgJ60/view?usp=drive_link) ‡ |
 
-Make a new conda env and activate it:
-```
-conda create --name AffordX python=3.8
-conda activate AffordX
-```
+‡ **Checkpoint access** · The original COCO-Aff and LVIS-Aff model links currently prompt for Google sign-in. Public download access has not been verified. The annotation archives cannot be used as model weights.
 
-Install the the packages in the requirements.txt:
-```
-pip install -r requirements.txt
-```
+### Prepare the files
 
-## Running
+1. Get the appropriate train and validation images from [COCO](https://cocodataset.org/#download). Place the image directories under `data/images/`.
+2. Unzip the annotations. Point `refexp_ann_path` in your dataset JSON directly at the directory containing files such as `task_1_train.json` and `task_1_test.json`. For evaluation, the loader uses the test annotations.
+3. Keep the category and task mappings supplied in [data/](data/). If your paths differ, edit `coco_path`, `refexp_ann_path` and `catid2name_path` in the corresponding config.
 
-All training and evaluation scripts are organized in the `scripts` directory. The directory structure is as follows:
+| Config | Image directories | Default annotation directory | Category mapping |
+| --- | --- | --- | --- |
+| [COCO-Tasks](configs/tdod.json) | `train2014`, `val2014` | `data/coco-tasks/annotations/` | `data/id2name.json` |
+| [COCO-Aff](configs/tdod_coco.json) | `train2014`, `val2014` | `data/coco-tasks1000_general_prefer/` | `data/id2name.json` |
+| [LVIS-Aff](configs/tdod_lvis.json) | `train2017`, `val2017` | `data/coco-tasks-lvis_1.5k_600_preference/` | `data/name2id_lvis.json` |
 
-```
-scripts/
-  ├── noun/                 # Scripts for training teacher model (noun input)
-  │    ├── noun_cocotasks.sh        # Training on COCO-Tasks
-  │    ├── noun_mask_cocotasks.sh   # Training segmentation on COCO-Tasks
-  │    ├── eval_noun.sh             # Evaluation for detection
-  │    ├── eval_noun_mask.sh        # Evaluation for segmentation
-  │    └── ...                      # Scripts for other datasets (COCO, LVIS)
-  │
-  ├── pronoun/              # Scripts for training student model (pronoun input)
-  │    ├── pronoun_cocotasks.sh     # Training on COCO-Tasks
-  │    ├── pronoun_mask_cocotasks.sh# Training segmentation on COCO-Tasks
-  │    ├── eval_pronoun.sh          # Evaluation for detection
-  │    ├── eval_pronoun_mask.sh     # Evaluation for segmentation
-  │    └── ...                      # Scripts for other datasets (COCO, LVIS)
-  │
-  └── distillation/        # Scripts for training with distillation framework
-       ├── distill_cocotasks.sh     # Detection distillation on COCO-Tasks
-       ├── distill_mask_cocotasks.sh # Segmentation distillation on COCO-Tasks
-       ├── eval_distill.sh          # Evaluation for distilled detection
-       ├── eval_distill_mask.sh     # Evaluation for distilled segmentation
-       └── ...                      # Scripts for other datasets (COCO, LVIS)
-```
+For LVIS-Aff, the loader resolves the final two components of each image's `coco_url` relative to `coco_path`. Keep both 2017 image directories available.
 
-### Training and Evaluation
+## Environment
 
-1. **For Teacher Model (Noun Input)**:
+Run commands from the repository root. The scripts use Bash, CUDA and the NCCL distributed backend. The dependency list targets Python 3.8. Install a compatible CUDA build of PyTorch and torchvision for your machine.
+
 ```bash
-# Train detection model on COCO-Tasks
+conda create -n affordx python=3.8 -y
+conda activate affordx
+python -m pip install -r requirements.txt
+```
+
+The default backbone and encoder load pretrained ResNet-101 and RoBERTa-base weights on first use. For a local copy of RoBERTa-base, append `--text_encoder_type /path/to/roberta-base` to the commands below. The directory must contain the model and tokenizer files.
+
+The default is four GPU processes on port 23456. Set `NPROC_PER_NODE=1` for one GPU and `MASTER_PORT` to choose a different port. Keep the distributed launcher even for single-GPU runs because the memory bank uses a process group.
+
+## Evaluate a checkpoint
+
+Use the dataset argument that matches the checkpoint. For example, after placing the COCO-Tasks segmentation checkpoint in `ckpt/`, run
+
+```bash
+NPROC_PER_NODE=1 bash scripts/distillation/eval_distill_mask.sh cocotasks ckpt/COCO-Tasks.pth
+```
+
+All evaluation scripts take a dataset argument followed by a checkpoint path. The distilled model uses the student and its saved memory bank. If the checkpoint lacks the required `cluster_criterion` buffers, evaluation stops with an error.
+
+| Model | Detection | Segmentation |
+| --- | --- | --- |
+| Verb-Noun teacher | [eval_noun.sh](scripts/noun/eval_noun.sh) | [eval_noun_mask.sh](scripts/noun/eval_noun_mask.sh) |
+| Verb-Pronoun student | [eval_pronoun.sh](scripts/pronoun/eval_pronoun.sh) | [eval_pronoun_mask.sh](scripts/pronoun/eval_pronoun_mask.sh) |
+| Distilled student | [eval_distill.sh](scripts/distillation/eval_distill.sh) | [eval_distill_mask.sh](scripts/distillation/eval_distill_mask.sh) |
+
+### Generalization experiments
+
+The default configs evaluate the full validation lists. The exact task lists for Table VI (80 unseen tasks), Table VII (20 shared-category and 20 novel-category tasks), and supplementary Fig. A7 (10 new tasks and their support examples) are not included in this repository.
+
+**Task IDs are local to each dataset.** Use the task phrases in `data/todo_coco.npy` and `data/todo_lvis.npy` to check correspondence. For example, LVIS-Aff task 1145 and COCO-Aff task 622 have the same phrase. Filtering by ID range alone cannot recover the unseen-task splits.
+
+For a custom subset of the same dataset, copy its JSON config, edit `combine_datasets_val` (for example, `["tdod_3", "tdod_7"]`) and append `--dataset_config configs/my_subset.json` to the evaluation command. Keep the original task IDs so each example uses the correct memory row. The reported per-task scores use those IDs.
+
+## Train
+
+The following COCO-Tasks example trains two detectors, distills the noun teacher into the pronoun student and then trains a segmentation head. Each training stage writes `checkpoint.pth` under its output directory.
+
+```bash
 bash scripts/noun/noun_cocotasks.sh
-
-# Train segmentation model on COCO-Tasks
-bash scripts/noun/noun_mask_cocotasks.sh
-
-# Evaluate detection model
-bash scripts/noun/eval_noun.sh
-
-# Evaluate segmentation model
-bash scripts/noun/eval_noun_mask.sh
-```
-
-2. **For Student Model (Pronoun Input)**:
-```bash
-# Train detection model on COCO-Tasks
 bash scripts/pronoun/pronoun_cocotasks.sh
-
-# Train segmentation model on COCO-Tasks
-bash scripts/pronoun/pronoun_mask_cocotasks.sh
-
-# Evaluate detection model
-bash scripts/pronoun/eval_pronoun.sh
-
-# Evaluate segmentation model
-bash scripts/pronoun/eval_pronoun_mask.sh
+bash scripts/distillation/distill_cocotasks.sh \
+    logs/pronoun/cocotasks/checkpoint.pth logs/noun/cocotasks/checkpoint.pth
+bash scripts/distillation/distill_mask_cocotasks.sh \
+    logs/distill/cocotasks/checkpoint.pth
 ```
 
-3. **For Distillation Framework**:
-```bash
-# Train detection with distillation on COCO-Tasks
-bash scripts/distillation/distill_cocotasks.sh
+For COCO-Aff or LVIS-Aff use the matching `_coco.sh` or `_lvis.sh` scripts and the paths produced by those runs. [The launcher](scripts/launch.sh) selects the dataset config and vocabulary flags together. Additional arguments are forwarded to [main.py](main.py). Values in the selected JSON config override matching command-line options.
 
-# Train segmentation with distillation on COCO-Tasks
-bash scripts/distillation/distill_mask_cocotasks.sh
+- **Detection distillation** takes the pronoun student checkpoint first (`--load`) and the noun teacher checkpoint second (`--load_noun`).
+- **Mask training** takes one detector checkpoint (`--frozen_weights`). The COCO-Tasks pronoun mask script uses the COCO-Aff pronoun mask hyperparameters as starting defaults.
+- **Memory bank** initialization, updates and inference are in [ClusterCriterion](models/mdetr.py). [K-means](models/kmeans.py) computes the prototypes. The supplied distillation scripts use 1,024 memory entries and three clusters per task.
 
-# Evaluate distilled detection model
-bash scripts/distillation/eval_distill.sh
+## Robot manipulation
 
-# Evaluate distilled segmentation model
-bash scripts/distillation/eval_distill_mask.sh
-```
+See [Afford-X-Manip](https://github.com/YuyangLee/Afford-X-Manip) for Isaac Sim and OmniGibson setup, scene assets, GraspNet, cuRobo and robot execution scripts. The repository includes [task-to-object mappings](https://github.com/YuyangLee/Afford-X-Manip/blob/main/data/tasks.json) and a [sample configuration](https://github.com/YuyangLee/Afford-X-Manip/blob/main/cfg/config.yaml). For the optional segmentation component, see [Segment Anything](https://github.com/facebookresearch/segment-anything).
 
-Note: Each script contains predefined hyperparameters and configurations. Please check the script content before running and modify paths and parameters as needed. For different datasets, please modify the following parameters:
+## Tests
 
-- For COCO-Tasks: Set `--dataset_config configs/tdod.json`
-- For COCO-Aff: Set `--dataset_config configs/tdod_coco.json` and add `--load_word_full`
-- For LVIS-Aff: Set `--dataset_config configs/tdod_lvis.json` and add `--load_full --load_word_full`
-
-## Pre-trained Models
-
-We provide pre-trained weights for different datasets:
-
-- [COCO-Tasks Model](https://drive.google.com/file/d/1XMy2eBrW6SOrLMI3NpGdDztxRbFvlkpY/view?usp=sharing)
-- [COCO-Aff Model](https://drive.google.com/file/d/1hTmZheupK3IY8LcOj0mwESEvXDkkh7Us/view?usp=drive_link)
-- [LVIS-Aff Model](https://drive.google.com/file/d/11BOEOh7UNKwp3EwcURij44vQpFyRgJ60/view?usp=drive_link)
-
-After downloading the weights, you can evaluate the models using the provided script. Please modify the model path and other parameters in the script before running:
-
-```bash
-bash scripts/distillation/eval_distill_mask.sh
-```
-
-## Datasets
-
-### COCO-Tasks
-The COCO-Tasks dataset can be found at [the official website](https://coco-tasks.github.io/). Follow the instructions there to download the dataset.
-
-### COCO-Aff & LVIS-Aff
-These datasets will be made publicly available soon. Stay tuned!
-
-#### Data Organization
-After downloading, organize your data directory as follows:
-```
-data/
-  ├── coco-tasks/           # COCO-Tasks dataset
-  │    └── annotations/     
-  │         ├── task_1_train.json
-  │         ├── task_1_test.json
-  │         └── ...
-  │
-  ├── coco-aff/            # COCO-Aff dataset (coming soon)
-  │    └── annotations/
-  │         └── ...
-  │
-  ├── lvis-aff/           # LVIS-Aff dataset (coming soon)
-  │    └── annotations/
-  │         └── ...
-  │
-  ├── images/             # Shared image directory
-  │    ├── train2014/    # For COCO-Tasks and COCO-Aff
-  │    ├── val2014/      # For COCO-Tasks and COCO-Aff
-  │    ├── train2017/    # For LVIS-Aff
-  │    └── val2017/      # For LVIS-Aff
-  │
-  ├── id2name.json       # Category mapping file
-  └── id2name_lvis.json  # Category mapping file
-```
-
-## Segment Anything Integration for Simulation
-
-In our simulation tasks, we have integrated Meta AI's [Segment Anything Model (SAM)](https://github.com/facebookresearch/segment-anything) to enhance the quality of segmentation masks. SAM provides superior zero-shot segmentation capabilities that significantly improve the precision of object masks for manipulation tasks. To utilize this feature, clone the SAM repository into your project directory, install its dependencies with `pip install -e .`, and download the appropriate pre-trained weights (we recommend the ViT-H model for best results). Configure the model path in your settings, and the framework will automatically leverage SAM's capabilities during mask generation processes. Please refer to the [official SAM repository](https://github.com/facebookresearch/segment-anything) for detailed installation instructions and model options.
-
-## License
-
-Afford-X is released under the MIT License.
-
-
-## Acknowledgment
-
-We would like to thank the open-source data and code of [COCO-Tasks](https://coco-tasks.github.io/), [Microsoft COCO](https://cocodataset.org/#home), [GGNN](https://github.com/yassersouri/task-driven-object-detection), [MDETR](https://github.com/ashkamath/mdetr), [DETR](https://github.com/facebookresearch/detr), [Detectron2](https://github.com/facebookresearch/detectron2) and [TOIST](https://github.com/AIR-DISCOVER/TOIST).
-
+Run `python -m unittest discover -s tests -v` to check launcher arguments and checkpoint handling without downloading datasets or starting GPU workers.
 
 ## Citation
-If you find our code or paper useful, please consider citing:
+
 ```bibtex
-@misc{zhu2025affordxgeneralizableslimaffordance,
-      title={Afford-X: Generalizable and Slim Affordance Reasoning for Task-oriented Manipulation}, 
-      author={Xiaomeng Zhu and Yuyang Li and Leiyao Cui and Pengfei Li and Huan-ang Gao and Yixin Zhu and Hao Zhao},
-      journal={arXiv preprint arXiv:2503.03556},
-      year={2025}
+@article{zhu2026affordx,
+  title   = {{Afford-X}: Generalizable and Slim Affordance Reasoning for Task-Oriented Manipulation},
+  author  = {Zhu, Xiaomeng and Li, Yuyang and Cui, Leiyao and Li, Pengfei and Gao, Huan-Ang and Zhu, Yixin and Zhao, Hao},
+  journal = {IEEE Transactions on Pattern Analysis and Machine Intelligence},
+  year    = {2026},
+  volume  = {48},
+  number  = {11},
+  pages   = {15079--15096},
+  doi     = {10.1109/TPAMI.2026.3722040}
 }
 ```
 
+## License and acknowledgments
+
+The code is released under the [MIT License](LICENSE). Please follow the terms of the respective datasets, models and third-party assets.
+
+We thank [COCO-Tasks](https://coco-tasks.github.io/), [Microsoft COCO](https://cocodataset.org/#home), [GGNN](https://github.com/yassersouri/task-driven-object-detection), [MDETR](https://github.com/ashkamath/mdetr), [DETR](https://github.com/facebookresearch/detr), [Detectron2](https://github.com/facebookresearch/detectron2) and [TOIST](https://github.com/AIR-DISCOVER/TOIST).

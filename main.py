@@ -22,16 +22,13 @@ from transformers import RobertaTokenizerFast
 from torch.utils.tensorboard import SummaryWriter
 import util.dist as dist
 import util.misc as utils
+from util.checkpoint import model_state, restore_memory
 from datasets import build_dataset, get_coco_api_from_dataset
 from datasets.coco_eval import TDODCocoEvaluator
 from engine import evaluate, train_one_epoch_plain, train_one_epoch_distillation
 from models import build_model
 from models.postprocessors import build_postprocessors
-from IPython import embed
-import yaml
-import os
-os.environ["CUDA_LAUNCH_BLOCKING"] = "1"
-os.chdir('/home/yuyang/dev/afford-x/AffordX-main')
+
 
 def verify_mask_head(model, loaded_state_dict, description=""):
     """
@@ -120,7 +117,7 @@ def get_args_parser():
     parser.add_argument(
         "--text_encoder_type",
         default="roberta-base",
-        choices=("roberta-base", "distilroberta-base", "roberta-large"),
+        help="RoBERTa model name or local directory for the encoder and both tokenizers",
     )
 
     # Backbone
@@ -309,8 +306,8 @@ def get_args_parser():
     parser.add_argument("--device", default="cuda", help="device to use for training / testing")
     parser.add_argument("--seed", default=42, type=int)
     parser.add_argument("--resume", default="", help="resume from checkpoint")
-    parser.add_argument("--load", default="", help="resume from checkpoint")
-    parser.add_argument("--load_noun", default="", help="resume from checkpoint")
+    parser.add_argument("--load", default="", help="Model checkpoint (pronoun student during distillation)")
+    parser.add_argument("--load_noun", default="", help="Noun teacher checkpoint for distillation")
     parser.add_argument("--start-epoch", default=0, type=int, metavar="N", help="start epoch")
     parser.add_argument("--eval", action="store_true", help="Only run evaluation")
     parser.add_argument("--num_workers", default=10, type=int)
@@ -325,10 +322,17 @@ def get_args_parser():
 
 
 def main(args):
+    if args.eval and args.cluster and not (args.load or args.resume):
+        raise ValueError("Clustered evaluation requires a distilled checkpoint via --load or --resume.")
+    if args.distillation and args.load and not args.load_noun:
+        raise ValueError("Use --load for the student and --load_noun for the teacher during distillation.")
+    for name in ("load", "load_noun", "frozen_weights", "resume"):
+        path = getattr(args, name)
+        if path and not (name in ("frozen_weights", "resume") and path.startswith("https://")):
+            if not Path(path).is_file():
+                raise FileNotFoundError(f"--{name} checkpoint not found: {path}")
+
     # Init distributed mode
-    print("#########################")
-    print(torch.cuda.device_count())
-    print("#########################")
     dist.init_distributed_mode(args)
 
     # if dist.is_main_process():
@@ -481,8 +485,7 @@ def main(args):
 
     dataset_train, sampler_train, data_loader_train = None, None, None
 
-    path = 'ckpt_new/path/roberta-base'
-    tokenizer = RobertaTokenizerFast.from_pretrained(path)
+    tokenizer = RobertaTokenizerFast.from_pretrained(args.text_encoder_type)
 
     if not args.eval:
 
@@ -544,16 +547,18 @@ def main(args):
     # Load model weights
     if args.load:
         checkpoint_pronoun = torch.load(args.load, map_location="cpu")
-        state_dict = checkpoint_pronoun.get("model_ema", checkpoint_pronoun.get("model"))
-        smart_load_state_dict(model_without_ddp, state_dict)
+        smart_load_state_dict(
+            model_without_ddp, model_state(checkpoint_pronoun), require_mask=args.eval and args.masks
+        )
+        if args.eval and args.cluster and not args.resume:
+            restore_memory(cluster_criterion, checkpoint_pronoun)
         if args.ema:
             model_ema = deepcopy(model_without_ddp)
 
         if args.distillation:
             print("loading from", args.load_noun)
             checkpoint = torch.load(args.load_noun, map_location="cpu")
-            state_dict_noun = checkpoint.get("model_ema", checkpoint.get("model"))
-            smart_load_state_dict(model_noun_without_ddp, state_dict_noun)
+            smart_load_state_dict(model_noun_without_ddp, model_state(checkpoint))
             if args.ema:
                 model_noun_ema = deepcopy(model_noun_without_ddp)
 
@@ -563,13 +568,13 @@ def main(args):
             checkpoint = torch.hub.load_state_dict_from_url(args.frozen_weights, map_location="cpu", check_hash=True)
         else:
             checkpoint = torch.load(args.frozen_weights, map_location="cpu")
-        state_dict = checkpoint.get("model_ema", checkpoint.get("model"))
+        state_dict = model_state(checkpoint)
         smart_load_state_dict(model_without_ddp.detr, state_dict, prefix='detr.')
         if args.ema:
             model_ema = deepcopy(model_without_ddp)
 
-        if args.cluster and "cluster_criterion" in checkpoint:
-            cluster_criterion.load_state_dict(checkpoint["cluster_criterion"], strict=False)
+        if args.cluster:
+            restore_memory(cluster_criterion, checkpoint)
 
     # Resume training
     if args.resume:
@@ -579,22 +584,22 @@ def main(args):
             checkpoint = torch.load(args.resume, map_location="cpu")
         
         state_dict = checkpoint["model"]
-        smart_load_state_dict(model_without_ddp, state_dict)
+        smart_load_state_dict(model_without_ddp, state_dict, require_mask=args.eval and args.masks)
         
         if not args.eval and "optimizer" in checkpoint and "epoch" in checkpoint:
             optimizer.load_state_dict(checkpoint["optimizer"])
             args.start_epoch = checkpoint["epoch"] + 1
 
-        if args.cluster and "cluster_criterion" in checkpoint:
-            cluster_criterion.load_state_dict(checkpoint["cluster_criterion"], strict=False)
+        if args.cluster:
+            restore_memory(cluster_criterion, checkpoint)
 
         if args.ema:
-            if "model_ema" not in checkpoint:
+            if checkpoint.get("model_ema") is None:
                 print("WARNING: ema model not found in checkpoint, resetting to current model")
                 model_ema = deepcopy(model_without_ddp)
             else:
                 state_dict_ema = checkpoint["model_ema"]
-                smart_load_state_dict(model_ema, state_dict_ema)
+                smart_load_state_dict(model_ema, state_dict_ema, require_mask=args.eval and args.masks)
 
     #######################################################################################
     #################################### train or eval ####################################
@@ -610,24 +615,6 @@ def main(args):
         return evaluator_list
 
     if args.eval:
-
-        checkpoint_paths = [output_dir / "checkpoint.pth"]
-        # extra checkpoint before LR drop and every 100 epochs
-        for checkpoint_path in checkpoint_paths:
-            dist.save_on_master(
-                {
-                    "model": model_without_ddp.state_dict(),
-                    "model_ema": model_ema.state_dict() if args.ema else None,
-                    "model_noun": model_noun_without_ddp.state_dict() if args.distillation else None,
-                    "model_noun_ema": model_noun_ema.state_dict() if args.distillation and args.ema else None,
-                    "optimizer": optimizer.state_dict(),
-                    "epoch": 0,
-                    "args": args,
-                    "cluster_criterion": cluster_criterion.state_dict() if args.cluster else None,
-                },
-                checkpoint_path,
-            )
-            
         ap_bbox_0p5_list = []
         ap_mask_0p5_list = []
         test_stats = {}
@@ -665,13 +652,13 @@ def main(args):
 
         final_map = np.mean(ap_bbox_0p5_list)
         for i in range(len(ap_bbox_0p5_list)):
-            print("bbox AP@0.5 Task %d: %s" % (i+1, str(ap_bbox_0p5_list[i])))
+            print(f"bbox AP@0.5 {val_tuples[i].dataset_name}: {ap_bbox_0p5_list[i]}")
         print("***bbox mAP@0.5: %s" % str(final_map))
 
         if args.masks:
             final_map = np.mean(ap_mask_0p5_list)
             for i in range(len(ap_mask_0p5_list)):
-                print("mask AP@0.5 Task %d: %s" % (i+1, str(ap_mask_0p5_list[i])))
+                print(f"mask AP@0.5 {val_tuples[i].dataset_name}: {ap_mask_0p5_list[i]}")
             print("***mask mAP@0.5: %s" % str(final_map))
         return
 
@@ -837,7 +824,7 @@ def main(args):
     total_time_str = str(datetime.timedelta(seconds=int(total_time)))
     print("Training time {}".format(total_time_str))
 
-def smart_load_state_dict(model, state_dict, prefix=None):
+def smart_load_state_dict(model, state_dict, prefix=None, require_mask=False):
     model_dict = model.state_dict()
     
     if prefix is None:
@@ -870,10 +857,19 @@ def smart_load_state_dict(model, state_dict, prefix=None):
             else:
                 print(f"Warning: {k} not found in model, skipping.")
     
+    if not new_state_dict:
+        raise ValueError("No checkpoint keys match this model.")
+    if require_mask:
+        missing = [
+            key for key in model_dict
+            if key.startswith(("mask_head.", "bbox_attention.")) and key not in new_state_dict
+        ]
+        if missing:
+            raise ValueError(f"Mask evaluation requires a segmentation checkpoint. Missing {missing[0]}.")
     model.load_state_dict(new_state_dict, strict=False)
     
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser("TOIST training and evaluation.", parents=[get_args_parser()])
+    parser = argparse.ArgumentParser("Afford-X training and evaluation.", parents=[get_args_parser()])
     args = parser.parse_args()
     if not args.output_dir:
         args.output_dir = './logs/test'

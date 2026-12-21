@@ -1,9 +1,11 @@
-python -m torch.distributed.launch --master_port=23456 --nproc_per_node=4 --use_env main.py \
-    --dataset_config configs/tdod_lvis.json \
-    --train_batch_size 4  \
+#!/usr/bin/env bash
+source scripts/launch.sh
+
+launch lvis \
+    --train_batch_size 4 \
     --valid_batch_size 6 \
-    --frozen_weights [trained_pronoun_checkpoint] \
-    --ema --text_encoder_lr 1e-5 --lr 5e-6 --lr_fusion 1e-5\
+    --frozen_weights "${1:?Specify the trained detector checkpoint}" \
+    --ema --text_encoder_lr 1e-5 --lr 5e-6 --lr_fusion 1e-5 \
     --num_workers 4 \
     --output-dir 'logs/pronoun_mask/lvis' \
     --eval_skip 1 \
@@ -11,4 +13,4 @@ python -m torch.distributed.launch --master_port=23456 --nproc_per_node=4 --use_
     --no_aux_loss \
     --no_contrastive_align_loss \
     --fusion --verb_att \
-    --load_full --load_word_full \
+    "${@:2}"
